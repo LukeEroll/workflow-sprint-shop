@@ -1,0 +1,83 @@
+{
+  "name": "Kit 03 - E-commerce & Google Review Triage Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "review-triage",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-rev-3",
+      "name": "New Review Intake (Google / Shopify / Trustpilot)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json.body || $input.first().json;\nconst rating = Number(r.rating || 0);\nconst text = String(r.text || '').trim();\nconst reviewer = String(r.reviewer || 'Customer').trim();\nconst platform = String(r.platform || 'Google');\nconst hasRiskWords = /(scam|fraud|refund|chargeback|lawyer|unsafe|broken|damaged|never arrived|terrible|worst|rude)/i.test(text);\nlet bucket = 'POSITIVE_TESTIMONIAL';\nlet sla = '24h';\nlet escalate = false;\nlet draftReply = `Thank you so much for the ${rating}-star review, ${reviewer}! We're thrilled you had a great experience and truly appreciate your support.`;\nif (rating <= 2 || (rating === 3 && hasRiskWords)) {\n  bucket = 'CRITICAL_ESCALATION';\n  sla = '2h';\n  escalate = true;\n  draftReply = `Hi ${reviewer}, we're truly sorry for falling short here. This isn't the standard we hold ourselves to. Our manager has opened a priority ticket—please email us your order/job details so we can make this right immediately.`;\n} else if (rating === 3 || hasRiskWords) {\n  bucket = 'FOLLOW_UP_TICKET';\n  sla = '12h';\n  escalate = false;\n  draftReply = `Thanks for the honest feedback, ${reviewer}. We'd love to learn what we could improve to earn 5 stars next time—feel free to reply to our support team anytime.`;\n}\nreturn [{ json: { platform, reviewer, rating, bucket, sla, escalate, save_to_testimonial_vault: bucket === 'POSITIVE_TESTIMONIAL', draft_reply: draftReply, text } }];"
+      },
+      "id": "classifier-3",
+      "name": "Risk & Sentiment Triage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [470, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            { "conditions": { "string": [{ "value1": "={{$json.bucket}}", "value2": "CRITICAL_ESCALATION" }] } },
+            { "conditions": { "string": [{ "value1": "={{$json.bucket}}", "value2": "FOLLOW_UP_TICKET" }] } },
+            { "conditions": { "string": [{ "value1": "={{$json.bucket}}", "value2": "POSITIVE_TESTIMONIAL" }] } }
+          ]
+        }
+      },
+      "id": "switch-rev-3",
+      "name": "Switch on Triage Bucket",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "channel": "#cx-urgent",
+        "text": "=🚨 {{$json.platform}} {{$json.rating}}★ Review from *{{$json.reviewer}}* (SLA {{$json.sla}}): \"{{$json.text}}\"\nSuggested Reply: {{$json.draft_reply}}"
+      },
+      "id": "slack-crit-3",
+      "name": "Manager Escalation Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [990, 180]
+    },
+    {
+      "parameters": { "operation": "append", "sheetName": { "mode": "name", "value": "Review_Tickets" } },
+      "id": "ticket-log-3",
+      "name": "Create Support Ticket Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [990, 320]
+    },
+    {
+      "parameters": { "operation": "append", "sheetName": { "mode": "name", "value": "Testimonials_Vault" } },
+      "id": "vault-log-3",
+      "name": "Append to Testimonial Vault",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [990, 460]
+    }
+  ],
+  "connections": {
+    "New Review Intake (Google / Shopify / Trustpilot)": { "main": [[{ "node": "Risk & Sentiment Triage", "type": "main", "index": 0 }]] },
+    "Risk & Sentiment Triage": { "main": [[{ "node": "Switch on Triage Bucket", "type": "main", "index": 0 }]] },
+    "Switch on Triage Bucket": {
+      "main": [
+        [{ "node": "Manager Escalation Alert", "type": "main", "index": 0 }, { "node": "Create Support Ticket Row", "type": "main", "index": 0 }],
+        [{ "node": "Create Support Ticket Row", "type": "main", "index": 0 }],
+        [{ "node": "Append to Testimonial Vault", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": { "kit": "03-review-triage-router", "price_usd": 349, "delivery": "48h" }
+}

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://lukeeroll.github.io/workflow-sprint-shop/sitemap.xml

@@ -1,0 +1,79 @@
+{
+  "name": "Kit 02 - Local Business Speed-to-Lead CRM Router",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "speed-to-lead",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-lead-2",
+      "name": "Website Form / Missed Call Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.body || $input.first().json;\nconst name = String(raw.name || 'Homeowner').trim();\nconst phone = String(raw.phone || '').replace(/[^0-9+]/g, '');\nconst email = String(raw.email || '').trim().toLowerCase();\nconst message = String(raw.message || '').trim();\nconst source = String(raw.source || 'web_form');\nconst text = `${raw.service || ''} ${message}`.toLowerCase();\nconst isSpam = /(seo agency|guest post|backlinks|crypto|viagra|marketing offer|increase your traffic)/i.test(text) || (!phone && !email);\nconst isUrgent = !isSpam && /(emergency|leak|flood|no ac|no cooling|broken pipe|burst|sparks|today|asap|storm damage|missed_call)/i.test(`${text} ${source}`);\nconst priority = isSpam ? 'SPAM' : (isUrgent ? 'URGENT' : 'STANDARD');\nconst score = isSpam ? 5 : (isUrgent ? 95 : 65);\nconst smsDraft = priority === 'URGENT'\n  ? `Hi ${name}, thanks for reaching out! We marked your request as PRIORITY. A tech is reviewing it now and will call you within 10 minutes.`\n  : `Hi ${name}, we received your quote request! We'll send options shortly—reply with a good time for a quick call.`;\nreturn [{ json: { timestamp: new Date().toISOString(), name, phone, email, source, priority, score, message, sms_draft: isSpam ? '' : smsDraft, sla_minutes: priority === 'URGENT' ? 10 : (priority === 'STANDARD' ? 120 : 0) } }];"
+      },
+      "id": "scorer-2",
+      "name": "Normalize & Score Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [470, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            { "conditions": { "string": [{ "value1": "={{$json.priority}}", "value2": "URGENT" }] } },
+            { "conditions": { "string": [{ "value1": "={{$json.priority}}", "value2": "STANDARD" }] } }
+          ]
+        }
+      },
+      "id": "switch-priority-2",
+      "name": "Route by Priority",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [710, 300]
+    },
+    {
+      "parameters": { "to": "={{$json.phone}}", "message": "={{$json.sms_draft}}" },
+      "id": "sms-reply-2",
+      "name": "Instant SMS Auto-Reply",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [970, 200]
+    },
+    {
+      "parameters": { "operation": "append", "sheetName": { "mode": "name", "value": "Leads" } },
+      "id": "crm-log-2",
+      "name": "Log Lead to Google Sheets / CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [970, 380]
+    },
+    {
+      "parameters": { "amount": 24, "unit": "hours" },
+      "id": "wait-24h-2",
+      "name": "Wait 24h Follow-Up",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [1210, 380]
+    }
+  ],
+  "connections": {
+    "Website Form / Missed Call Webhook": { "main": [[{ "node": "Normalize & Score Lead", "type": "main", "index": 0 }]] },
+    "Normalize & Score Lead": { "main": [[{ "node": "Route by Priority", "type": "main", "index": 0 }]] },
+    "Route by Priority": {
+      "main": [
+        [{ "node": "Instant SMS Auto-Reply", "type": "main", "index": 0 }, { "node": "Log Lead to Google Sheets / CRM", "type": "main", "index": 0 }],
+        [{ "node": "Log Lead to Google Sheets / CRM", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Lead to Google Sheets / CRM": { "main": [[{ "node": "Wait 24h Follow-Up", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": { "kit": "02-speed-to-lead-crm", "price_usd": 199, "delivery": "48h" }
+}
